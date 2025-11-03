@@ -1,123 +1,111 @@
 package com.grewmeet.recording.recordingqueryservice.service;
 
-import com.grewmeet.recording.recordingqueryservice.domain.AttendanceRecordQuery;
-import com.grewmeet.recording.recordingqueryservice.domain.DatingParticipationQuery;
-import com.grewmeet.recording.recordingqueryservice.domain.StudyParticipationQuery;
-import com.grewmeet.recording.recordingqueryservice.repository.AttendanceRecordQueryRepository;
-import com.grewmeet.recording.recordingqueryservice.repository.DatingParticipationQueryRepository;
-import com.grewmeet.recording.recordingqueryservice.repository.StudyParticipationQueryRepository;
+import com.grewmeet.recording.recordingqueryservice.domain.AttendanceRecordDocument;
+import com.grewmeet.recording.recordingqueryservice.domain.DatingParticipationDocument;
+import com.grewmeet.recording.recordingqueryservice.domain.StudyParticipationDocument;
+import com.grewmeet.recording.recordingqueryservice.dto.*;
+import com.grewmeet.recording.recordingqueryservice.repository.AttendanceRecordRepository;
+import com.grewmeet.recording.recordingqueryservice.repository.DatingParticipationRepository;
+import com.grewmeet.recording.recordingqueryservice.repository.StudyParticipationRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
+import java.util.UUID;
+import java.util.stream.Collectors;
 
-@Slf4j
 @Service
 @RequiredArgsConstructor
-@ConditionalOnProperty(name = "app.features.mongodb.enabled", havingValue = "true", matchIfMissing = false)
+@Slf4j
 public class RecordingQueryService {
-    
-    private final AttendanceRecordQueryRepository attendanceRepository;
-    private final DatingParticipationQueryRepository datingRepository;
-    private final StudyParticipationQueryRepository studyRepository;
-    
-    // ============ Attendance Record Query Methods ============
-    
-    public List<AttendanceRecordQuery> getAttendanceByUserId(String userId) {
-        log.debug("Querying attendance records for userId: {}", userId);
-        return attendanceRepository.findByUserId(userId);
+
+    private final AttendanceRecordRepository attendanceRecordRepository;
+    private final DatingParticipationRepository datingParticipationRepository;
+    private final StudyParticipationRepository studyParticipationRepository;
+
+    /**
+     * 출석 기록 조회
+     */
+    public List<AttendanceRecordResponse> getAttendanceRecords(String userId) {
+        log.debug("출석 기록 조회: userId={}", userId);
+
+        List<AttendanceRecordDocument> documents = attendanceRecordRepository.findByUserId(userId);
+
+        return documents.stream()
+                .map(doc -> new AttendanceRecordResponse(
+                        doc.getId(),
+                        doc.getUserId(),
+                        doc.getAttendanceTime(),
+                        doc.getCreatedAt()
+                ))
+                .collect(Collectors.toList());
     }
-    
-    public List<AttendanceRecordQuery> getAttendanceBySessionId(String sessionId) {
-        log.debug("Querying attendance records for sessionId: {}", sessionId);
-        return attendanceRepository.findBySessionId(sessionId);
+
+    /**
+     * 데이팅 참여 내역 조회
+     */
+    public List<DatingParticipationResponse> getDatingParticipations(String userId) {
+        log.debug("데이팅 참여 내역 조회: userId={}", userId);
+
+        List<DatingParticipationDocument> documents = datingParticipationRepository.findByUserId(UUID.fromString(userId));
+
+        return documents.stream()
+                .map(doc -> new DatingParticipationResponse(
+                        doc.getId(),
+                        doc.getDatingGroupId(),
+                        doc.getUserId(),
+                        doc.getMeetingId(),
+                        doc.getEventName(),
+                        doc.getScheduledAt(),
+                        doc.getMeetingCreatedAt(),
+                        doc.getRecordedAt()
+                ))
+                .collect(Collectors.toList());
     }
-    
-    public List<AttendanceRecordQuery> getAttendanceByUserIdAndSessionId(String userId, String sessionId) {
-        log.debug("Querying attendance records for userId: {} and sessionId: {}", userId, sessionId);
-        return attendanceRepository.findByUserIdAndSessionId(userId, sessionId);
+
+    /**
+     * 스터디 참여 내역 조회
+     */
+    public List<StudyParticipationResponse> getStudyParticipations(String userId) {
+        log.debug("스터디 참여 내역 조회: userId={}", userId);
+
+        List<StudyParticipationDocument> documents = studyParticipationRepository.findByUserId(UUID.fromString(userId));
+
+        return documents.stream()
+                .map(doc -> new StudyParticipationResponse(
+                        doc.getId(),
+                        doc.getStudyGroupId(),
+                        doc.getUserId(),
+                        doc.getMeetingId(),
+                        doc.getStudyGroupName(),
+                        doc.getMeetingName(),
+                        doc.getCompletedAt(),
+                        doc.getRecordedAt()
+                ))
+                .collect(Collectors.toList());
     }
-    
-    public Optional<AttendanceRecordQuery> getAttendanceById(String id) {
-        log.debug("Querying attendance record by id: {}", id);
-        return attendanceRepository.findById(id);
+
+    /**
+     * 전체 기록 조회
+     */
+    public AllRecordingsResponse getAllRecordings(String userId) {
+        log.debug("전체 기록 조회: userId={}", userId);
+
+        List<AttendanceRecordResponse> attendanceRecords = getAttendanceRecords(userId);
+        List<DatingParticipationResponse> datingParticipations = getDatingParticipations(userId);
+        List<StudyParticipationResponse> studyParticipations = getStudyParticipations(userId);
+
+        return new AllRecordingsResponse(attendanceRecords, datingParticipations, studyParticipations);
     }
-    
-    public List<AttendanceRecordQuery> getAllAttendance() {
-        log.debug("Querying all attendance records");
-        return attendanceRepository.findAll();
-    }
-    
-    // ============ Dating Participation Query Methods ============
-    
-    public List<DatingParticipationQuery> getDatingParticipationByUserId(String userId) {
-        log.debug("Querying dating participations for userId: {}", userId);
-        return datingRepository.findByUserId(userId);
-    }
-    
-    public List<DatingParticipationQuery> getDatingParticipationByDatingGroupId(String datingGroupId) {
-        log.debug("Querying dating participations for datingGroupId: {}", datingGroupId);
-        return datingRepository.findByDatingGroupId(datingGroupId);
-    }
-    
-    public List<DatingParticipationQuery> getDatingParticipationByMeetingId(String meetingId) {
-        log.debug("Querying dating participations for meetingId: {}", meetingId);
-        return datingRepository.findByMeetingId(meetingId);
-    }
-    
-    public Optional<DatingParticipationQuery> getDatingParticipationById(String id) {
-        log.debug("Querying dating participation by id: {}", id);
-        return datingRepository.findById(id);
-    }
-    
-    public List<DatingParticipationQuery> getAllDatingParticipations() {
-        log.debug("Querying all dating participations");
-        return datingRepository.findAll();
-    }
-    
-    // ============ Study Participation Query Methods ============
-    
-    public List<StudyParticipationQuery> getStudyParticipationByUserId(String userId) {
-        log.debug("Querying study participations for userId: {}", userId);
-        return studyRepository.findByUserId(userId);
-    }
-    
-    public List<StudyParticipationQuery> getStudyParticipationByStudyGroupId(String studyGroupId) {
-        log.debug("Querying study participations for studyGroupId: {}", studyGroupId);
-        return studyRepository.findByStudyGroupId(studyGroupId);
-    }
-    
-    public List<StudyParticipationQuery> getStudyParticipationByMeetingId(String meetingId) {
-        log.debug("Querying study participations for meetingId: {}", meetingId);
-        return studyRepository.findByMeetingId(meetingId);
-    }
-    
-    public Optional<StudyParticipationQuery> getStudyParticipationById(String id) {
-        log.debug("Querying study participation by id: {}", id);
-        return studyRepository.findById(id);
-    }
-    
-    public List<StudyParticipationQuery> getAllStudyParticipations() {
-        log.debug("Querying all study participations");
-        return studyRepository.findAll();
-    }
-    
-    // ============ Unified User Participation Query (Optional) ============
-    
-    public Map<String, Object> getAllParticipationsByUserId(String userId) {
-        log.debug("Querying all participations for userId: {}", userId);
-        
-        Map<String, Object> result = new HashMap<>();
-        result.put("userId", userId);
-        result.put("attendanceRecords", attendanceRepository.findByUserId(userId));
-        result.put("datingParticipations", datingRepository.findByUserId(userId));
-        result.put("studyParticipations", studyRepository.findByUserId(userId));
-        
-        return result;
+
+    /**
+     * 출석 횟수 조회
+     */
+    public AttendanceCountResponse getAttendanceCount(String userId) {
+        log.debug("출석 횟수 조회: userId={}", userId);
+
+        long count = attendanceRecordRepository.countByUserId(userId);
+        return new AttendanceCountResponse(userId, count);
     }
 }

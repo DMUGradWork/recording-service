@@ -1,177 +1,285 @@
 # Recording Query Service
 
-기록 도메인의 조회 서비스 (출석 기록, 데이팅 서비스 참여, 스터디모임 참여 기록 조회 및 통계)
+기록 도메인의 조회 서비스 (출석 기록, 데이팅/스터디 참여 내역 조회)
 
 ## 🔧 환경 설정
-- **포트**: 8081 (Command Service와 구분)
-- **데이터베이스**: H2 (인메모리) -> MVP 개발 후 MongoDB로 전환
+- **포트**: 8084
+- **데이터베이스**: MongoDB
 - **Kafka**: localhost:9092
+- **인증**: JWT (X-Owner-Id 헤더)
 
-## 📡 이벤트 스키마
-CQRS Query Side로서 Command Service에서 발행하는 이벤트를 수신하여 읽기 최적화된 데이터 모델 구성
+## 🏗️ 아키텍처
+- **CQRS Query Side** (읽기 전용, 최적화된 조회)
+- **Event-Driven Architecture** (Kafka Consumer)
+- **MongoDB** (Document 기반 빠른 조회)
+- **Materialized View** (이벤트로부터 조회 모델 구축)
 
-### 🔽 수신 이벤트 (Command Service에서 발행)
+## 📡 이벤트 수신
+
+Command Service로부터 Kafka 이벤트를 수신하여 MongoDB에 저장
+
+### 수신 토픽 & 이벤트
+
+| 토픽 | 이벤트 | 저장 컬렉션 |
+|------|--------|-------------|
+| `grewmeet.recording.attendance` | AttendanceRecordCreated | attendance_records |
+| `grewmeet.recording.dating-participation` | DatingParticipationRecorded | dating_participations |
+| `grewmeet.recording.study-participation` | StudyParticipationRecorded | study_participations |
 
 <details>
-<summary><strong>AttendanceRecordCreated</strong> - Command Service에서 수신</summary>
+<summary><strong>AttendanceRecordCreated</strong></summary>
 
-**Kafka Topic:** `grewmeet.recording.attendance`
-
-**Record 클래스:**
 ```java
 public record AttendanceRecordCreated(
-    Long id,                        // 출석 기록 ID
-    String userId,                  // 사용자 ID
-    LocalDate attendanceDate,       // 출석 날짜
-    Boolean isAttended,             // 출석 여부
-    LocalDateTime checkInTime,      // 체크인 시간
-    LocalDateTime recordedAt        // 기록 생성 시간
+    Long id,
+    String userId,
+    LocalDateTime attendanceTime,
+    LocalDateTime createdAt
 ) {}
 ```
 
-**예시 JSON:**
+**MongoDB Document:**
 ```json
 {
-  "id": 123,
-  "userId": "user_123456789",
-  "attendanceDate": "2024-08-21",
-  "isAttended": true,
-  "checkInTime": "2024-08-21T09:00:00",
-  "recordedAt": "2024-08-21T09:00:00"
+  "_id": "123",
+  "userId": "user_abc",
+  "attendanceTime": "2025-01-03T10:00:00",
+  "createdAt": "2025-01-03T10:00:00"
 }
 ```
+
 </details>
 
 <details>
-<summary><strong>DatingParticipationRecorded</strong> - Command Service에서 수신</summary>
+<summary><strong>DatingParticipationRecorded</strong></summary>
 
-**Kafka Topic:** `grewmeet.recording.dating-participation`
-
-**Record 클래스:**
 ```java
 public record DatingParticipationRecorded(
-    Long id,                            // 참여 기록 ID
-    String userId,                      // 사용자 ID
-    String datingEventId,               // 데이팅 이벤트 ID
-    LocalDateTime participationDate,    // 참여 날짜
-    String status,                      // 참여 상태 ("PARTICIPATED")
-    LocalDateTime recordedAt            // 기록 생성 시간
+    Long id,
+    UUID datingGroupId,
+    UUID userId,
+    UUID meetingId,
+    String eventName,
+    LocalDateTime scheduledAt,
+    LocalDateTime meetingCreatedAt,
+    LocalDateTime recordedAt
 ) {}
 ```
 
-**예시 JSON:**
+**MongoDB Document:**
 ```json
 {
-  "id": 456,
-  "userId": "user_123456789",
-  "datingEventId": "dating_event_789",
-  "participationDate": "2024-08-21T19:00:00",
-  "status": "PARTICIPATED",
-  "recordedAt": "2024-08-21T19:00:00"
+  "_id": "456",
+  "datingGroupId": "uuid-...",
+  "userId": "uuid-...",
+  "meetingId": "uuid-...",
+  "eventName": "커피 데이트",
+  "scheduledAt": "2025-01-03T19:00:00",
+  "meetingCreatedAt": "2025-01-03T18:00:00",
+  "recordedAt": "2025-01-03T19:30:00"
 }
 ```
+
 </details>
 
 <details>
-<summary><strong>StudyParticipationRecorded</strong> - Command Service에서 수신</summary>
+<summary><strong>StudyParticipationRecorded</strong></summary>
 
-**Kafka Topic:** `grewmeet.recording.study-participation`
-
-**Record 클래스:**
 ```java
 public record StudyParticipationRecorded(
-    Long id,                            // 참여 기록 ID
-    String userId,                      // 사용자 ID
-    String studyGroupId,                // 스터디 그룹 ID
-    String sessionId,                   // 세션 ID
-    LocalDateTime participationDate,    // 참여 날짜
-    String status,                      // 참여 상태 ("ATTENDED")
-    LocalDateTime recordedAt            // 기록 생성 시간
+    Long id,
+    UUID studyGroupId,
+    UUID userId,
+    UUID meetingId,
+    String studyGroupName,
+    String meetingName,
+    LocalDateTime completedAt,
+    LocalDateTime recordedAt
 ) {}
 ```
 
-**예시 JSON:**
+**MongoDB Document:**
 ```json
 {
-  "id": 789,
-  "userId": "user_123456789",
-  "studyGroupId": "study_group_456",
-  "sessionId": "session_123",
-  "participationDate": "2024-08-21T14:00:00",
-  "status": "ATTENDED",
-  "recordedAt": "2024-08-21T14:00:00"
+  "_id": "789",
+  "studyGroupId": "uuid-...",
+  "userId": "uuid-...",
+  "meetingId": "uuid-...",
+  "studyGroupName": "Java 스터디",
+  "meetingName": "5주차 모임",
+  "completedAt": "2025-01-03T14:00:00",
+  "recordedAt": "2025-01-03T14:30:00"
 }
 ```
-</details>
 
-## 🚀 실행
-```bash
-./gradlew bootRun
-```
+</details>
 
 ## 📋 API 엔드포인트
 
+모든 API는 `X-Owner-Id` 헤더로 사용자 인증
+
 ### 출석 기록 조회
-- **GET** `/attendance/users/{userId}/monthly?year={year}&month={month}` - 월별 출석 기록 조회
-- **GET** `/attendance/users/{userId}/stats?startDate={date}&endDate={date}` - 기간별 출석 통계
+**GET** `/api/recordings/attendance`
+- 응답: 사용자의 모든 출석 기록 리스트
 
-### 데이팅 참여 기록 조회
-- **GET** `/dating-participations/users/{userId}` - 데이팅 참여 기록 목록
-- **GET** `/dating-participations/users/{userId}/stats` - 데이팅 참여 통계
+```json
+[
+  {
+    "id": "123",
+    "userId": "user_abc",
+    "attendanceTime": "2025-01-03T10:00:00",
+    "createdAt": "2025-01-03T10:00:00"
+  }
+]
+```
 
-### 스터디 참여 기록 조회
-- **GET** `/study-participations/users/{userId}` - 스터디 참여 기록 목록
-- **GET** `/study-participations/users/{userId}/stats` - 스터디 참여 통계
+### 데이팅 참여 내역 조회
+**GET** `/api/recordings/dating`
+- 응답: 사용자의 모든 데이팅 참여 내역
 
-### 통합 대시보드
-- **GET** `/dashboard/users/{userId}/summary` - 사용자 활동 종합 대시보드
-- **GET** `/users/{userId}/qualification` - 데이팅 참여 자격 확인 (외부 서비스 연동용)
+```json
+[
+  {
+    "id": "456",
+    "datingGroupId": "uuid-...",
+    "userId": "uuid-...",
+    "meetingId": "uuid-...",
+    "eventName": "커피 데이트",
+    "scheduledAt": "2025-01-03T19:00:00",
+    "meetingCreatedAt": "2025-01-03T18:00:00",
+    "recordedAt": "2025-01-03T19:30:00"
+  }
+]
+```
 
-## 📄 API 문서
-- Swagger UI: http://localhost:8081/swagger-ui.html
-- H2 Console: http://localhost:8081/h2-console
+### 스터디 참여 내역 조회
+**GET** `/api/recordings/study`
+- 응답: 사용자의 모든 스터디 참여 내역
 
-## 🏗️ 아키텍처
-- **CQRS Query Side** (읽기 전용, 조회 및 통계 최적화)
-- **Event-Driven Architecture** (Kafka Consumer 기반 이벤트 수신)
-- **Eventually Consistent** 데이터 모델
-- **읽기 최적화된 데이터 구조** (비정규화, 집계 테이블 활용)
+```json
+[
+  {
+    "id": "789",
+    "studyGroupId": "uuid-...",
+    "userId": "uuid-...",
+    "meetingId": "uuid-...",
+    "studyGroupName": "Java 스터디",
+    "meetingName": "5주차 모임",
+    "completedAt": "2025-01-03T14:00:00",
+    "recordedAt": "2025-01-03T14:30:00"
+  }
+]
+```
 
-## 🔒 핵심 제약사항
-- 데이터 수정 작업 금지 (조회 전용)
-- Command Service 이벤트에 의존적인 데이터 동기화
-- 멱등성 보장 (중복 이벤트 처리 방지)
-- Eventually Consistent 데이터 모델
+### 전체 기록 조회
+**GET** `/api/recordings`
+- 응답: 사용자의 모든 기록 통합 조회
 
-## 📊 데이터 모델
+```json
+{
+  "attendanceRecords": [...],
+  "datingParticipations": [...],
+  "studyParticipations": [...]
+}
+```
 
-### 조회 최적화 모델
-- **출석 조회 모델 (AttendanceQueryModel)**: 월별/기간별 출석 조회에 최적화
-- **참여 기록 조회 모델 (ParticipationQueryModel)**: 데이팅/스터디 참여 이력 통합 관리
-- **사용자 통계 모델**: 누적 참여 횟수 및 활동 지표
+### 출석 횟수 조회
+**GET** `/api/recordings/attendance/count`
+- 응답: 총 출석 횟수
 
-### 통계 데이터
-- **출석률**: 기간별 출석 비율 계산
-- **참여 횟수**: 데이팅/스터디 누적 참여 횟수
-- **활동 점수**: 종합 활동 지표 (외부 서비스 연동용)
+```json
+{
+  "userId": "user_abc",
+  "totalCount": 42
+}
+```
 
-## 🎯 외부 서비스 연동
-이 서비스는 다른 MSA 서비스에서 사용자 자격 확인을 위한 API를 제공합니다.
+## 🚀 실행
 
-### 데이팅 서비스 연동
-- 데이팅 이벤트 참여 자격 확인
-- 최소 참여 횟수 기반 자격 검증
-- 출석률 기반 신뢰도 평가
+### 로컬 개발
+```bash
+# MongoDB 필요 (Docker Compose 사용)
+docker-compose up -d mongodb
+
+# 서비스 시작
+./gradlew bootRun
+```
+
+### Docker Compose로 전체 환경 실행
+```bash
+docker-compose up -d
+```
+
+## 📊 데이터 모델 (MongoDB Collections)
+
+### attendance_records
+```javascript
+{
+  _id: String,              // MongoDB ObjectId
+  userId: String,           // 인덱스
+  attendanceTime: DateTime,
+  createdAt: DateTime
+}
+```
+
+### dating_participations
+```javascript
+{
+  _id: String,
+  datingGroupId: UUID,
+  userId: UUID,             // 인덱스
+  meetingId: UUID,
+  eventName: String,
+  scheduledAt: DateTime,
+  meetingCreatedAt: DateTime,
+  recordedAt: DateTime
+}
+```
+
+### study_participations
+```javascript
+{
+  _id: String,
+  studyGroupId: UUID,
+  userId: UUID,             // 인덱스
+  meetingId: UUID,
+  studyGroupName: String,
+  meetingName: String,
+  completedAt: DateTime,
+  recordedAt: DateTime
+}
+```
 
 ## 🛠️ 기술 스택
 - **Java 21** & Spring Boot 3.5.5
-- **Spring Data JPA** & H2 Database (개발용)
-- **Apache Kafka Consumer** Event Processing
-- **Lombok** 보일러플레이트 코드 감소
-- **JUnit 5** Testing
-- **Gradle** Build Management
+- **Spring Data MongoDB**
+- **Apache Kafka** Consumer
+- **Lombok** 코드 간소화
+- **Gradle** Build Tool
+
+## 🔒 핵심 특징
+- **읽기 전용** (쓰기 작업 없음, 이벤트로만 데이터 갱신)
+- **빠른 조회** (MongoDB의 유연한 스키마)
+- **Eventually Consistent** (이벤트 기반 동기화)
+- **사용자 중심 인덱스** (userId로 최적화)
+
+## 📈 Event Sourcing Flow
+
+```
+[Command Service]
+    → 상태 변경 (MySQL)
+    → Kafka 이벤트 발행
+                ↓
+        [Kafka Topics]
+                ↓
+    [Query Service Consumer]
+    → MongoDB 저장
+    → 조회 API 제공
+                ↓
+            [Client]
+```
 
 ## ⚡ 성능 최적화
-- **읽기 전용 데이터베이스 연결** 사용
-- **인덱스 최적화** (사용자 ID, 날짜 기반)
-- **캐싱 전략** 자주 조회되는 통계 데이터
+- userId 필드 인덱스 생성
+- 불변 Document 모델 (final 필드)
+- Stream API 활용한 효율적 변환

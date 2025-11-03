@@ -1,44 +1,38 @@
+server:
+  port: 8084
+
 spring:
   application:
     name: recording-query-service
-  
-  # Server Configuration
-  server:
-    port: 8081
-  
-  # H2 Database Configuration
-  datasource:
-    url: jdbc:h2:mem:recording_query
-    driver-class-name: org.h2.Driver
-    username: sa
-    password: 
-    
-  h2:
-    console:
-      enabled: true
-      path: /h2-console
-      
-  # JPA Configuration
-  jpa:
-    hibernate:
-      ddl-auto: create-drop
-    show-sql: true
-    properties:
-      hibernate:
-        dialect: org.hibernate.dialect.H2Dialect
-        format_sql: true
-        
+
   # Kafka Consumer Configuration
   kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
     consumer:
-      bootstrap-servers: localhost:9092
       group-id: recording-query-service
-      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
-      auto-offset-reset: earliest
-      
+      key-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      value-deserializer: org.springframework.kafka.support.serializer.ErrorHandlingDeserializer
+      properties:
+        spring.deserializer.key.delegate.class: org.apache.kafka.common.serialization.StringDeserializer
+        spring.deserializer.value.delegate.class: org.springframework.kafka.support.serializer.JsonDeserializer
+        spring.json.trusted.packages: '*'
+        spring.json.use.type.headers: false
+        spring.json.value.default.type: com.grewmeet.recording.recordingqueryservice.event.schema.AttendanceRecordCreated
+
+  # MongoDB Configuration
+  data:
+    mongodb:
+      uri: ${MONGODB_URI:mongodb://root:root@localhost:27017/recording_query?authSource=admin}
+      uuid-representation: standard
+
+  # Jackson Configuration
+  jackson:
+    serialization:
+      write-dates-as-timestamps: false
+    time-zone: UTC
+
 # Logging Configuration
 logging:
   level:
-    com.grewmeet.recording: DEBUG
+    com.grewmeet.recording: INFO
     org.springframework.kafka: INFO
